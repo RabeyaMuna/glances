@@ -2,8 +2,194 @@ name: ci
 
 on: push
 jobs:
-  quality:
-    uses: ./.github/workflows/quality.yml
-  test:
-    uses: ./.github/workflows/test.yml
-    needs: [quality]
+  # ---- formerly .github/workflows/quality.yml (called as job `quality`) ----
+  analyze:
+    name: quality / Analyze
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [ 'javascript', 'python' ]
+        # CodeQL supports [ 'cpp', 'csharp', 'go', 'java', 'javascript', 'python' ]
+        # Learn more:
+        # https://docs.github.com/en/free-pro-team@latest/github/finding-security-vulnerabilities-and-errors-in-your-code/configuring-code-scanning#changing-the-languages-that-are-analyzed
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v5
+
+    # Initializes the CodeQL tools for scanning.
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@v3
+      with:
+        languages: ${{ matrix.language }}
+        # If you wish to specify custom queries, you can do so here or in a config file.
+        # By default, queries listed here will override any specified in a config file.
+        # Prefix the list here with "+" to use these queries and those in the config file.
+        # queries: ./path/to/local/query, your-org/your-repo/queries@main
+
+    # Autobuild attempts to build any compiled languages  (C/C++, C#, or Java).
+    # If this step fails, then you should remove it and run the build manually (see below)
+    - name: Autobuild
+      uses: github/codeql-action/autobuild@v3
+
+    # ℹ️ Command-line programs to run using the OS shell.
+    # 📚 https://git.io/JvXDl
+
+    # ✏️ If the Autobuild fails above, remove it and uncomment the following three lines
+    #    and modify them (or add more) to build your code if your project
+    #    uses a compiled language
+
+    #- run: |
+    #   make bootstrap
+    #   make release
+
+    - name: Perform CodeQL Analysis
+      uses: github/codeql-action/analyze@v3
+
+  # ---- formerly .github/workflows/test.yml (called as job `test`, needs: [quality]) ----
+  source-code-checks:
+    name: test / source-code-checks
+    needs: [analyze]
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check formatting with Ruff
+        uses: chartboost/ruff-action@v1
+        with:
+          args: 'format --check'
+          version: 0.13.2   # ruff release current at the code's date; newer ruff reformats unchanged code
+
+      - name: Check linting with Ruff
+        uses: chartboost/ruff-action@v1
+        with:
+          args: 'check'
+          version: 0.13.2   # ruff release current at the code's date; newer ruff reformats unchanged code
+
+      # - name: Static type check
+      #   run: |
+      #     echo "Skipping static type check for the moment, too much error...";
+      #     # pip install pyright
+      #     # pyright glances
+
+
+  test-linux:
+    name: test / test-linux
+    needs: [analyze, source-code-checks]
+    # https://github.com/actions/runner-images?tab=readme-ov-file#available-images
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.10", "3.11", "3.12", "3.13"]
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          if [ -f dev-requirements.txt ]; then python -m pip install -r dev-requirements.txt; fi
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+
+      - name: Unitary tests
+        run: |
+          python -m pytest ./tests/test_core.py
+
+  # Error appear with h11, not related to Glances
+  # Should be tested if correction is done
+  # Installed c:\hostedtoolcache\windows\python\3.9.13\x64\lib\site-packages\exceptiongroup-1.2.1-py3.9.egg
+  # error: h11 0.14.0 is installed but h11<0.13,>=0.11 is required by {'httpcore'}
+  # Error: Process completed with exit code 1.
+  test-windows:
+    name: test / test-windows
+    needs: [analyze, source-code-checks]
+    # https://github.com/actions/runner-images?tab=readme-ov-file#available-images
+    runs-on: windows-2025
+    strategy:
+      matrix:
+        # Windows-curses not available for Python 3.13 for the moment
+        python-version: ["3.9", "3.10", "3.11", "3.12"]
+    steps:
+
+    - uses: actions/checkout@v5
+
+    - name: Set up Python ${{ matrix.python-version }}
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ matrix.python-version }}
+        cache: 'pip'
+
+    - name: Install dependencies
+      run: |
+        if (Test-Path -PathType Leaf "dev-requirements.txt") { python -m pip install -r dev-requirements.txt }
+        if (Test-Path -PathType Leaf "requirements.txt") { python -m pip install -r requirements.txt }
+        pip install .
+
+    - name: Unitary tests
+      run: |
+        python -m pytest ./tests/test_core.py
+
+  test-macos:
+    name: test / test-macos
+    needs: [analyze, source-code-checks]
+    # https://github.com/actions/runner-images?tab=readme-ov-file#available-images
+    runs-on: macos-15   # macos-14 runner image was retired on 2026-11-02; macos-15 is the same Apple Silicon (arm64)
+    strategy:
+      matrix:
+        # Only test the latest stable version
+        python-version: ["3.13"]
+
+    steps:
+
+      - uses: actions/checkout@v5
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: 'pip'
+
+      - name: Install dependencies
+        run: |
+          if [ -f dev-requirements.txt ]; then python -m pip install -r dev-requirements.txt; fi
+          if [ -f requirements.txt ]; then python -m pip install -r requirements.txt; fi
+
+      - name: Unitary tests
+        run: |
+          python -m pytest ./tests/test_core.py
+
+  # Error when trying to implement #2749
+  # pkg: No packages available to install matching 'py-pip' have been found in the repositories
+  # test-freebsd:
+
+  #   runs-on: ubuntu-22.04
+
+  #   steps:
+
+  #     - uses: actions/checkout@v4
+
+  #     - name: Run tests
+  #       uses: vmactions/freebsd-vm@v1
+  #       with:
+  #         usesh: true
+  #         prepare: |
+  #           pkg install -y python3
+  #         run: |
+  #           set -e -x
+  #           python3 -m pip install pytest
+  #           python3 -m pip install --user -r dev-requirements.txt
+  #           python3 -m pip install --user -r requirements.txt
+  #           python3 -m pytest ./tests/test_core.py
