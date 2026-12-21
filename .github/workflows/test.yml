@@ -17,11 +17,13 @@ jobs:
         uses: chartboost/ruff-action@v1
         with:
           args: 'format --check'
+          version: 0.13.2   # ruff release current at the code's date; newer ruff reformats unchanged code
 
       - name: Check linting with Ruff
         uses: chartboost/ruff-action@v1
         with:
           args: 'check'
+          version: 0.13.2   # ruff release current at the code's date; newer ruff reformats unchanged code
 
       # - name: Static type check
       #   run: |
@@ -96,7 +98,7 @@ jobs:
 
     needs: source-code-checks
     # https://github.com/actions/runner-images?tab=readme-ov-file#available-images
-    runs-on: macos-14
+    runs-on: macos-15   # macos-14 runner image was retired on 2026-11-02; macos-15 is the same Apple Silicon (arm64)
     strategy:
       matrix:
         # Only test the latest stable version
